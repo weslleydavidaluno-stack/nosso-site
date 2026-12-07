@@ -1608,7 +1608,7 @@
         <div class="g-barra"><i id="gBarra"></i></div>
       </div>
       <p id="gUso" class="g-uso">Toque numa seta para ela sair — só sai se o caminho à frente da ponta estiver
-        livre.<br>Dois dedos: zoom · Arraste: mover · Cada erro custa 1 vida</p>
+        livre.<br>Segure para ver o caminho · Dois dedos: zoom · Arraste: mover · Cada erro custa 1 vida</p>
       <p id="gMsg" class="g-msg" aria-live="polite">&nbsp;</p>
       <div class="g-btns"><button type="button" id="gReiniciar">Recomeçar</button></div>
     </div>
@@ -1826,42 +1826,74 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
     $("[data-saudacao]").textContent = CONFIG.saudacao;
 
 
-    /* ---------- jogo de setas (disfarce) — cobrinhas neon, zoom e arrastar ---------- */
+    /* ---------- jogo de setas (disfarce) — 500 setas desenhando "Teimosa" na horizontal ---------- */
     (function () {
       // >>>>>> DEFINA AQUI A PALAVRA-CHAVE que aparece quando ela ganhar o jogo <<<<<<
       const PALAVRA_CHAVE = "Bunduda";
-      const VIDAS_MAX = 3, ALVO = 1000, NCEL = 6000;
-      let COLS = 44, ROWS = 60;
+      const PALAVRA = "Teimosa";        // desenhada pelas setas, lida da esquerda para a direita (T no começo)
+      const VIDAS_MAX = 3, ALVO = 500;  // quantidade de setas
+      const AREA_ALVO = 4600;           // tamanho aproximado das letras (em células)
+      const MARGEM = 4;                 // folga em volta da palavra
+      const PAD_T = 72, PAD_B = 72;     // espaço reservado (HUD / botões) ao enquadrar tudo
+      const HALO = "#0a0724";
       const CORES = ["#00e5ff", "#ff2bd6", "#ffe600", "#39ff14", "#ff7a00", "#8c6bff", "#ff3d71", "#00ffa3", "#4dabff", "#ff9ecd"];
+      let COLS = 1, ROWS = 1;
       const tab = document.getElementById("gTab"), dis = document.getElementById("disfarce");
       const cv = document.createElement("canvas"); cv.setAttribute("aria-label", "Tabuleiro de setas"); tab.appendChild(cv);
       const ctx = cv.getContext("2d");
       const zb = document.createElement("div"); zb.className = "g-zoom";
       zb.innerHTML = '<button type="button" data-z="in" aria-label="Aproximar">+</button><button type="button" data-z="out" aria-label="Afastar">−</button><button type="button" data-z="fit" aria-label="Ver tudo">⤢</button>';
       tab.appendChild(zb);
-      let snakes = [], own = new Int16Array(0);
+      let snakes = [], own = new Int16Array(0), sel = null;
       let toques = 0, acabou = false, combo = 0, total = 0, vidas = VIDAS_MAX;
-      let W = 0, H = 0, dpr = 1, S = 12, ox = 0, oy = 0, Smin = 8, Smax = 80, viewOk = false;
+      let W = 0, H = 0, dpr = 1, S = 12, ox = 0, oy = 0, Smin = 4, Smax = 80, viewOk = false;
       const rnd = (a, b) => a + Math.random() * (b - a);
+      const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]] } return a };
 
-      // gerador de "cobras" com curvas — sempre solúvel
-      function gerarTab(COLS, ROWS, tentativas, minL, varL) {
+      /* ----- máscara: a palavra na horizontal ----- */
+      function mascara(F) {
+        const fonte = `700 ${F}px Quicksand, "Arial Rounded MT Bold", "Arial Black", Arial, sans-serif`;
+        const medir = document.createElement("canvas").getContext("2d");
+        medir.font = fonte; try { medir.letterSpacing = (F * .05) + "px" } catch (e) { }
+        const me = medir.measureText(PALAVRA);
+        const asc = Math.ceil(me.actualBoundingBoxAscent), desc = Math.ceil(me.actualBoundingBoxDescent);
+        const esq = me.actualBoundingBoxLeft, larg = Math.ceil(me.actualBoundingBoxRight + esq);
+        const cols = larg + 2 * MARGEM, rows = asc + desc + 2 * MARGEM;
+        const c = document.createElement("canvas"); c.width = cols; c.height = rows;
+        const g = c.getContext("2d", { willReadFrequently: true });
+        g.font = fonte; try { g.letterSpacing = (F * .05) + "px" } catch (e) { }
+        g.fillStyle = "#000"; g.textBaseline = "alphabetic";
+        g.fillText(PALAVRA, MARGEM + esq, MARGEM + asc);
+        const d = g.getImageData(0, 0, cols, rows).data, M = new Uint8Array(cols * rows); let area = 0;
+        for (let i = 0; i < M.length; i++) if (d[i * 4 + 3] > 110) { M[i] = 1; area++ }
+        return { M, cols, rows, area };
+      }
+      function mascaraAlvo() {
+        let lo = 14, hi = 90, m = mascara(40);
+        for (let i = 0; i < 9; i++) { const mid = (lo + hi) / 2; m = mascara(mid); if (m.area < AREA_ALVO) lo = mid; else hi = mid }
+        return m;
+      }
+
+      /* ----- gerador de "cobras" com curvas dentro da máscara — sempre solúvel ----- */
+      function gerarTab(M, COLS, ROWS, L0) {
         const N = COLS * ROWS, DIRS = [[0, 1], [0, -1], [1, 0], [-1, 0]];
-        const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]] } return a };
         const dentro = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
+        const liv = (r, c) => dentro(r, c) && M[r * COLS + c] === 1;
+        const livres = []; for (let i = 0; i < N; i++) if (M[i]) livres.push(i);
+        const compr = () => Math.max(3, Math.round(L0 + (Math.random() - .5) * 4));
         function uma() {
           const owner = new Int32Array(N).fill(-1), snakes = [];
-          for (const st of shuffle([...Array(N).keys()])) {
+          for (const st of shuffle(livres.slice())) {
             if (owner[st] >= 0) continue;
             const id = snakes.length, cells = [st]; owner[st] = id;
-            const alvo = minL + Math.floor(Math.random() * varL);
+            const alvo = compr();
             let virou = false;
             while (cells.length < alvo) {
               const l = cells[cells.length - 1], r = Math.floor(l / COLS), c = l % COLS;
               const pr = cells.length > 1 ? cells[cells.length - 2] : -1;
               const dprev = pr >= 0 ? [r - Math.floor(pr / COLS), c - pr % COLS] : null;
               const cand = [];
-              for (const d of DIRS) { const nr = r + d[0], nc = c + d[1]; if (!dentro(nr, nc) || owner[nr * COLS + nc] >= 0) continue; const reto = dprev && dprev[0] === d[0] && dprev[1] === d[1]; cand.push({ cel: nr * COLS + nc, w: reto ? 1 : 2.4 }) }
+              for (const d of DIRS) { const nr = r + d[0], nc = c + d[1]; if (!liv(nr, nc) || owner[nr * COLS + nc] >= 0) continue; const reto = dprev && dprev[0] === d[0] && dprev[1] === d[1]; cand.push({ cel: nr * COLS + nc, w: reto ? 1 : 2.4 }) }
               if (!cand.length) { if (!virou) { cells.reverse(); virou = true; continue } break }
               let x = Math.random() * cand.reduce((a, b) => a + b.w, 0), esc = cand[0];
               for (const o of cand) { x -= o.w; if (x <= 0) { esc = o; break } }
@@ -1879,8 +1911,8 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
               const cs = fim ? s.cells.slice().reverse() : s.cells;
               const h = cs[cs.length - 1], p = cs[cs.length - 2];
               const hr = Math.floor(h / COLS), hc = h % COLS, d = [hr - Math.floor(p / COLS), hc - p % COLS];
-              const bl = new Set(); let r = hr + d[0], c = hc + d[1], ok = true, len = 0;
-              while (dentro(r, c)) { const o = owner[r * COLS + c]; if (o === i) { ok = false; break } if (o >= 0) bl.add(o); r += d[0]; c += d[1]; len++ }
+              const bl = new Set(); let r = hr + d[0], c = hc + d[1], ok = true;
+              while (dentro(r, c)) { const o = owner[r * COLS + c]; if (o === i) { ok = false; break } if (o >= 0) bl.add(o); r += d[0]; c += d[1] }
               if (!ok) continue;
               for (const b of bl) if (alcanca(b, i)) { ok = false; break }
               if (ok) ops.push({ cs, d, bl: [...bl], k: bl.size + Math.random() * 1.5 });
@@ -1895,12 +1927,12 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           const viam = new Map();
           snakes.forEach((s, k) => { if (!s.vivo) return; for (const x of raioCels(s.cells, s.d)) { if (!viam.has(x)) viam.set(x, []); viam.get(x).push(k) } });
           const alcSet = de => { const vis = new Set([de]), pil = [de]; while (pil.length) { const u = pil.pop(); for (const v of adj[u]) if (!vis.has(v)) { vis.add(v); pil.push(v) } } return vis };
-          for (const st of shuffle([...Array(N).keys()])) {
+          for (const st of shuffle(livres.slice())) {
             if (owner[st] >= 0) continue;
-            const cells = [st]; owner[st] = -2; let virou = false; const alvo = 2 + Math.floor(Math.random() * (varL + minL - 1));
+            const cells = [st]; owner[st] = -2; let virou = false; const alvo = 2 + Math.floor(Math.random() * (L0 * 1.5));
             while (cells.length < alvo) {
               const l = cells[cells.length - 1], r = Math.floor(l / COLS), c = l % COLS, cand = [];
-              for (const d of DIRS) { const nr = r + d[0], nc = c + d[1]; if (dentro(nr, nc) && owner[nr * COLS + nc] === -1) cand.push(nr * COLS + nc) }
+              for (const d of DIRS) { const nr = r + d[0], nc = c + d[1]; if (liv(nr, nc) && owner[nr * COLS + nc] === -1) cand.push(nr * COLS + nc) }
               if (!cand.length) { if (!virou) { cells.reverse(); virou = true; continue } break }
               const e = cand[Math.floor(Math.random() * cand.length)]; cells.push(e); owner[e] = -2;
             }
@@ -1924,25 +1956,35 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
             for (const k of inc) adj[k].push(idx);
             for (const x of raioCels(o.cs, o.d)) { if (!viam.has(x)) viam.set(x, []); viam.get(x).push(idx) }
           }
-          const vivas = snakes.filter(s => s.vivo);
-          // profundidade
-          const memo = new Map(); const prof = i => { if (memo.has(i)) return memo.get(i); let m = 0; for (const b of adj[i]) if (snakes[b].vivo) m = Math.max(m, prof(b)); memo.set(i, m + 1); return m + 1 };
-          let maxP = 0, livres = 0; snakes.forEach((s, i) => { if (!s.vivo) return; s.prof = prof(i); maxP = Math.max(maxP, s.prof); if (s.prof === 1) livres++ });
-          return { snakes: vivas, maxP, livres, pts: vivas.length + maxP * 3 - livres * 2 };
+          return snakes.filter(s => s.vivo);
         }
-        let melhor = null;
-        for (let t = 0; t < tentativas; t++) { const g = uma(); if (!melhor || g.pts > melhor.pts) melhor = g }
+        // ajusta o comprimento médio até chegar em ~500 setas e remove o que sobrar (só remove bloqueios: continua solúvel)
+        let L0r = L0, melhor = null, nota = 1e9;
+        for (let t = 0; t < 14; t++) {
+          L0 = L0r; const v = uma(), n = v.length, sc = n >= ALVO ? n - ALVO : (ALVO - n) * 3;
+          if (sc < nota) { nota = sc; melhor = v }
+          if (n >= ALVO && n <= ALVO + 6) break;
+          L0r = Math.min(12, Math.max(3, L0r * n / (ALVO + 3)));
+        }
+        while (melhor.length > ALVO) { // tira as menores
+          let mi = 0; for (let i = 1; i < melhor.length; i++) if (melhor[i].cells.length < melhor[mi].cells.length || (melhor[i].cells.length === melhor[mi].cells.length && Math.random() < .3)) mi = i;
+          melhor.splice(mi, 1);
+        }
         return melhor;
       }
 
       /* ----- preparar cobrinhas ----- */
+      const clarear = (hex, f) => { const n = parseInt(hex.slice(1), 16), m = v => Math.round(v + (255 - v) * f); return `rgb(${m(n >> 16)},${m(n >> 8 & 255)},${m(n & 255)})` };
       function preparar(s, i) {
         const n = s.cells.length;
-        s.id = i; s.cor = CORES[Math.floor(Math.random() * CORES.length)];
+        s.id = i;
         s.pts = s.cells.map(c => [c % COLS + .5, Math.floor(c / COLS) + .5]);
         const h = s.cells[n - 1], hr = Math.floor(h / COLS), hc = h % COLS;
+        s.hx = hc + .5; s.hy = hr + .5;
+        s.hp = s.pts.concat([[s.hx + s.d[1] * .8, s.hy + s.d[0] * .8]]); // inclui a ponta da seta (para o toque)
         s.ray = []; let r = hr + s.d[0], c = hc + s.d[1];
         while (r >= 0 && r < ROWS && c >= 0 && c < COLS) { s.ray.push(r * COLS + c); r += s.d[0]; c += s.d[1] }
+        s.gl = Math.min(8, s.ray.length);
         const E = s.pts.slice(); const ext = s.ray.length + (n - 1) + 4;
         for (let k = 1; k <= ext; k++) E.push([hc + .5 + s.d[1] * k, hr + .5 + s.d[0] * k]);
         s.E = E; s.cum = [0]; for (let k = 1; k < E.length; k++) s.cum.push(s.cum[k - 1] + Math.hypot(E[k][0] - E[k - 1][0], E[k][1] - E[k - 1][1]));
@@ -1950,6 +1992,24 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         s.L = n - 1; s.fora = false; s.anim = null; s.flash = 0; s.flashCor = null; s.t = 0;
         s.dmax = s.cum[s.cum.length - 1] - s.L;
         return s;
+      }
+      // cores: setas vizinhas sempre com cores diferentes, pra dar pra distinguir cada uma
+      function colorir() {
+        for (const s of snakes) s.cor = null;
+        for (const s of shuffle(snakes.slice())) {
+          const uso = new Map();
+          for (const cel of s.cells) {
+            const r = Math.floor(cel / COLS), c = cel % COLS;
+            for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+              const nr = r + dr, nc = c + dc; if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+              const o = own[nr * COLS + nc]; if (o >= 0 && o !== s.id && snakes[o].cor) uso.set(snakes[o].cor, (uso.get(snakes[o].cor) || 0) + 1);
+            }
+          }
+          let mn = 1e9, op = [];
+          for (const cor of CORES) { const u = uso.get(cor) || 0; if (u < mn) { mn = u; op = [cor] } else if (u === mn) op.push(cor) }
+          s.cor = op[Math.floor(Math.random() * op.length)];
+        }
+        for (const s of snakes) s.corClara = clarear(s.cor, .45);
       }
       const bloqueador = s => { for (const cel of s.ray) { const o = own[cel]; if (o >= 0 && o !== s.id && !snakes[o].fora) return snakes[o] } return null };
       const restantes = () => snakes.filter(s => !s.fora).length;
@@ -1964,7 +2024,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         document.getElementById("gToques").textContent = toques;
         document.getElementById("gBarra").style.width = (total ? 100 * (total - restantes()) / total : 0) + "%";
       }
-      function msg(t, ok, erro) { const m = document.getElementById("gMsg"); m.textContent = t || " "; m.className = "g-msg" + (erro ? " erro" : ""); if (ok) { void m.offsetWidth; m.classList.add("ok") } }
+      function msg(t, ok, erro) { const m = document.getElementById("gMsg"); m.textContent = t || " "; m.className = "g-msg" + (erro ? " erro" : ""); if (ok) { void m.offsetWidth; m.classList.add("ok") } }
       function confete() {
         const ic = ["❤", "💖", "✨", "⭐", "🎉", "💕", "🍀"];
         for (let i = 0; i < 70; i++) {
@@ -1976,14 +2036,14 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
 
       /* ----- câmera (zoom / arrastar) ----- */
       function ajustarLimites() {
-        const sf = Math.min(W / COLS, H / ROWS);
+        const sf = Math.min(W / COLS, Math.max(40, H - PAD_T - PAD_B) / ROWS);
         Smin = sf; Smax = Math.max(80, sf * 14);
       }
       function limitar() {
         S = Math.min(Smax, Math.max(Smin, S));
-        const bw = COLS * S, bh = ROWS * S, m = Math.min(W, H) * .22;
+        const bw = COLS * S, bh = ROWS * S, m = Math.min(W, H) * .22, Hu = H - PAD_T - PAD_B;
         ox = bw <= W ? (W - bw) / 2 : Math.min(m, Math.max(W - bw - m, ox));
-        oy = bh <= H ? (H - bh) / 2 : Math.min(m, Math.max(H - bh - m, oy));
+        oy = bh <= Hu ? PAD_T + (Hu - bh) / 2 : Math.min(PAD_T + m * .5, Math.max(H - PAD_B - bh - m * .5, oy));
       }
       function verTudo(fator) {
         S = Smin * (fator || 1); ox = (W - COLS * S) / 2; oy = (H - ROWS * S) / 2; limitar(); pedir();
@@ -1997,7 +2057,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         dpr = Math.min(window.devicePixelRatio || 1, 2.5); W = r.width; H = r.height;
         cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
         ajustarLimites();
-        if (!viewOk) { viewOk = true; verTudo(3) } else { limitar(); pedir() }
+        if (!viewOk) { viewOk = true; verTudo(1) } else { limitar(); pedir() }
       }
       if (window.ResizeObserver) new ResizeObserver(redimensionar).observe(tab); else window.addEventListener("resize", redimensionar);
 
@@ -2013,32 +2073,61 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         for (let i = 1; i < p.length - 1; i++) ctx.arcTo(p[i][0], p[i][1], p[i + 1][0], p[i + 1][1], .46);
         const l = p[p.length - 1]; ctx.lineTo(l[0], l[1]);
       }
+      function ponta(p) { // direção da cabeça
+        const h = p[p.length - 1]; let q = p[p.length - 2], k = p.length - 2;
+        while (k > 0 && Math.hypot(h[0] - q[0], h[1] - q[1]) < 1e-4) q = p[--k];
+        let dx = h[0] - q[0], dy = h[1] - q[1]; const m = Math.hypot(dx, dy) || 1; return [h, dx / m, dy / m];
+      }
+      function triangulo(h, dx, dy) {
+        ctx.beginPath();
+        ctx.moveTo(h[0] + dx * .8, h[1] + dy * .8);
+        ctx.lineTo(h[0] - dx * .02 - dy * .46, h[1] - dy * .02 + dx * .46);
+        ctx.lineTo(h[0] - dx * .02 + dy * .46, h[1] - dy * .02 - dx * .46);
+        ctx.closePath();
+      }
       function desenhar(agora) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+        if (!snakes.length) return;
         ctx.setTransform(dpr * S, 0, 0, dpr * S, dpr * ox, dpr * oy);
-        // fundo do tabuleiro + pontinhos
         ctx.fillStyle = "rgba(20,14,60,.55)"; ctx.fillRect(0, 0, COLS, ROWS);
         const vx0 = -ox / S, vy0 = -oy / S, vx1 = (W - ox) / S, vy1 = (H - oy) / S;
-        if (S >= 9) { ctx.fillStyle = "rgba(140,150,255,.22)"; const t = Math.max(.07, 1.2 / S); for (let r = Math.max(0, Math.floor(vy0)); r < Math.min(ROWS, vy1 + 1); r++) for (let c = Math.max(0, Math.floor(vx0)); c < Math.min(COLS, vx1 + 1); c++) ctx.fillRect(c + .5 - t / 2, r + .5 - t / 2, t, t) }
+        if (S >= 9) { ctx.fillStyle = "rgba(140,150,255,.18)"; const t = Math.max(.07, 1.2 / S); for (let r = Math.max(0, Math.floor(vy0)); r < Math.min(ROWS, vy1 + 1); r++) for (let c = Math.max(0, Math.floor(vx0)); c < Math.min(COLS, vx1 + 1); c++) ctx.fillRect(c + .5 - t / 2, r + .5 - t / 2, t, t) }
         ctx.strokeStyle = "rgba(140,110,255,.6)"; ctx.lineWidth = Math.max(.06, 2 / S); ctx.strokeRect(0, 0, COLS, ROWS);
         ctx.lineJoin = "round"; ctx.lineCap = "round";
         const lista = snakes.filter(s => s.anim || (!s.fora && s.bb[2] >= vx0 && s.bb[0] <= vx1 && s.bb[3] >= vy0 && s.bb[1] <= vy1)).sort((a, b) => (a.anim ? 1 : 0) - (b.anim ? 1 : 0));
+        // 1) guia tracejada à frente de cada ponta: mostra por onde a seta vai sair
+        ctx.setLineDash([.16, .24]); ctx.lineWidth = Math.max(.08, 1.2 / S);
         for (const s of lista) {
-          let cor = s.cor; if (s.flash > agora) cor = s.flashCor || "#ff1744";
-          const p = janela(s, s.t, s.t + s.L);
-          // brilho
-          ctx.globalAlpha = .22; ctx.strokeStyle = cor; ctx.lineWidth = .84; traco(p); ctx.stroke();
-          ctx.globalAlpha = 1; ctx.lineWidth = .44; traco(p); ctx.stroke();
-          // ponta da seta
-          const h = p[p.length - 1]; let q = p[p.length - 2], k = p.length - 2;
-          while (k > 0 && Math.hypot(h[0] - q[0], h[1] - q[1]) < 1e-4) q = p[--k];
-          let dx = h[0] - q[0], dy = h[1] - q[1]; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
-          ctx.fillStyle = cor; ctx.beginPath();
-          ctx.moveTo(h[0] + dx * .72, h[1] + dy * .72);
-          ctx.lineTo(h[0] - dx * .04 - dy * .5, h[1] - dy * .04 + dx * .5);
-          ctx.lineTo(h[0] - dx * .04 + dy * .5, h[1] - dy * .04 - dx * .5);
-          ctx.closePath(); ctx.fill();
+          if (s.fora || s.anim || !s.gl || S < 7) continue;
+          ctx.strokeStyle = s.cor;
+          const a = .85, m = Math.min(a + 3, s.ray.length + .5), z = Math.min(a + s.gl, s.ray.length + .5);
+          ctx.globalAlpha = .75; ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * a, s.hy + s.d[0] * a); ctx.lineTo(s.hx + s.d[1] * m, s.hy + s.d[0] * m); ctx.stroke();
+          if (z > m) { ctx.globalAlpha = .3; ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * m, s.hy + s.d[0] * m); ctx.lineTo(s.hx + s.d[1] * z, s.hy + s.d[0] * z); ctx.stroke() }
         }
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+        // 2) corpos (fino, com contorno escuro pra separar das vizinhas) e pontas maiores e mais claras
+        for (const s of lista) {
+          const flash = s.flash > agora; const cor = flash ? (s.flashCor || "#ff1744") : s.cor;
+          const p = janela(s, s.t, s.t + s.L);
+          if (flash) { ctx.globalAlpha = .3; ctx.strokeStyle = cor; ctx.lineWidth = .9; traco(p); ctx.stroke(); ctx.globalAlpha = 1 }
+          ctx.strokeStyle = HALO; ctx.lineWidth = .62; traco(p); ctx.stroke();
+          ctx.strokeStyle = cor; ctx.lineWidth = .3; traco(p); ctx.stroke();
+          const [h, dx, dy] = ponta(p);
+          triangulo(h, dx, dy); ctx.lineWidth = .14; ctx.strokeStyle = HALO; ctx.stroke();
+          ctx.fillStyle = flash ? cor : s.corClara; ctx.fill();
+        }
+        // 3) seta sob o dedo/mouse: caminho completo até a borda, em branco
+        if (sel && !sel.fora && !sel.anim) {
+          const s = sel, p = janela(s, s.t, s.t + s.L);
+          ctx.globalAlpha = .4; ctx.strokeStyle = s.cor; ctx.lineWidth = 1.05; traco(p); ctx.stroke();
+          const a = .9, z = Math.max(s.ray.length + .5, 1.5);
+          ctx.globalAlpha = .95; ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(.14, 2.2 / S); ctx.setLineDash([.34, .22]);
+          ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * a, s.hy + s.d[0] * a); ctx.lineTo(s.hx + s.d[1] * z, s.hy + s.d[0] * z); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(s.hx + s.d[1] * z, s.hy + s.d[0] * z, Math.max(.2, 3.5 / S), 0, 6.2832); ctx.fill();
+          ctx.globalAlpha = 1; ctx.strokeStyle = "#fff"; ctx.lineWidth = .34; traco(p); ctx.stroke();
+          ctx.strokeStyle = s.cor; ctx.lineWidth = .2; traco(p); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
       }
       let rodando = false;
       function quadro(agora) {
@@ -2047,7 +2136,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           const a = s.anim; if (!a) { if (s.flash > agora) vivo = true; continue }
           const tau = (agora - a.t0) / 1000;
           if (a.tipo === "sai") {
-            const A = 140, V = 55, t0 = V / A;
+            const A = 160, V = 70, t0 = V / A;
             s.t = tau < t0 ? .5 * A * tau * tau : .5 * A * t0 * t0 + V * (tau - t0);
             if (s.t >= s.dmax) { s.t = s.dmax; s.anim = null; fim() } else vivo = true;
           } else {
@@ -2058,6 +2147,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         if (vivo) requestAnimationFrame(quadro); else rodando = false;
       }
       function pedir() { if (!rodando) { rodando = true; requestAnimationFrame(quadro) } }
+      function destacar(s) { if (sel !== s) { sel = s; cv.style.cursor = s ? "pointer" : ""; pedir() } }
       function mostrarVitoria() {
         const v = document.createElement("div"); v.className = "g-vit";
         v.innerHTML = '<div class="g-vit-card"><h2>Você ganhou! 🎉</h2><p>Palavra-chave de confirmação:</p><div class="g-vit-chave"></div><button type="button" class="g-vit-ok">Concluído</button></div>';
@@ -2074,15 +2164,15 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
 
       /* ----- jogar ----- */
       function iniciar() {
-        toques = 0; acabou = false; combo = 0; vidas = VIDAS_MAX; mostrarVidas(); msg(); tab.className = "";
-        const vw = W || window.innerWidth, vh = H || window.innerHeight;
-        COLS = Math.max(30, Math.round(Math.sqrt(NCEL * vw / vh))); ROWS = Math.round(NCEL / COLS);
+        toques = 0; acabou = false; combo = 0; vidas = VIDAS_MAX; sel = null; mostrarVidas(); msg(); tab.className = "";
+        const m = mascaraAlvo(); COLS = m.cols; ROWS = m.rows;
+        const gs = gerarTab(m.M, COLS, ROWS, m.area / ALVO);
+        snakes = gs.map(preparar);
         own = new Int16Array(COLS * ROWS).fill(-1);
-        let g, k = 0; do { g = gerarTab(COLS, ROWS, 1, 3, 6) } while (g.snakes.length < ALVO && ++k < 10);
-        snakes = g.snakes.map(preparar);
-        own.fill(-1); snakes.forEach(s => s.cells.forEach(c => own[c] = s.id));
+        snakes.forEach(s => s.cells.forEach(c => own[c] = s.id));
+        colorir();
         total = snakes.length; atualizar();
-        if (viewOk) { ajustarLimites(); verTudo(3) }
+        if (viewOk) { ajustarLimites(); verTudo(1) }
         pedir();
       }
       function tocar(s) {
@@ -2106,12 +2196,22 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         if (combo >= 3) { const c = document.getElementById("gCombo"); c.textContent = "🔥 x" + combo; c.classList.remove("on"); void c.offsetWidth; c.classList.add("on") }
         atualizar(); pula("gRest"); pedir();
       }
-      function achar(px, py) {
-        const x = (px - ox) / S, y = (py - oy) / S, raio = Math.max(.55, 16 / S);
-        const c0 = Math.floor(x), r0 = Math.floor(y), cand = new Set(), k = Math.ceil(raio);
-        for (let r = r0 - k; r <= r0 + k; r++) for (let c = c0 - k; c <= c0 + k; c++) if (r >= 0 && r < ROWS && c >= 0 && c < COLS) { const o = own[r * COLS + c]; if (o >= 0 && !snakes[o].fora && !snakes[o].anim) cand.add(o) }
+      // acha a seta mais perto do toque (corpo + ponta), com tolerância pequena pra não pegar a vizinha errada
+      function achar(px, py, tipo) {
+        const x = (px - ox) / S, y = (py - oy) / S;
+        const raio = Math.min(1.5, Math.max(.5, (tipo === "touch" ? 11 : 6) / S));
         let melhor = null, md = raio;
-        for (const id of cand) { const P = snakes[id].pts; for (let i = 0; i < P.length - 1; i++) { const ax = P[i][0], ay = P[i][1], bx = P[i + 1][0], by = P[i + 1][1], vx = bx - ax, vy = by - ay; let u = ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy); u = Math.max(0, Math.min(1, u)); const d = Math.hypot(x - ax - vx * u, y - ay - vy * u); if (d < md) { md = d; melhor = snakes[id] } } }
+        for (const s of snakes) {
+          if (s.fora || s.anim) continue;
+          const b = s.bb; if (x < b[0] - raio || x > b[2] + raio || y < b[1] - raio || y > b[3] + raio) continue;
+          const P = s.hp;
+          for (let i = 0; i < P.length - 1; i++) {
+            const ax = P[i][0], ay = P[i][1], vx = P[i + 1][0] - ax, vy = P[i + 1][1] - ay;
+            let u = ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy); u = Math.max(0, Math.min(1, u));
+            const d = Math.hypot(x - ax - vx * u, y - ay - vy * u);
+            if (d < md) { md = d; melhor = s }
+          }
+        }
         return melhor;
       }
 
@@ -2119,37 +2219,46 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       const ptr = new Map(); let tap = null, pin = null;
       const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] };
       cv.addEventListener("pointerdown", e => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
         cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); ptr.set(e.pointerId, { x, y });
-        if (ptr.size === 1) tap = { id: e.pointerId, x, y, mov: false };
-        else { tap = null; const [a, b] = [...ptr.values()]; pin = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 } }
+        if (ptr.size === 1) { const s = achar(x, y, e.pointerType); tap = { id: e.pointerId, x, y, mov: false, s }; destacar(s) }
+        else { tap = null; destacar(null); const [a, b] = [...ptr.values()]; pin = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 } }
       });
       cv.addEventListener("pointermove", e => {
-        const p = ptr.get(e.pointerId); if (!p) return; const [x, y] = pos(e); const dx = x - p.x, dy = y - p.y; p.x = x; p.y = y;
+        const p = ptr.get(e.pointerId);
+        if (!p) { if (e.pointerType === "mouse") { const [x, y] = pos(e); destacar(achar(x, y, "mouse")) } return }
+        const [x, y] = pos(e); const dx = x - p.x, dy = y - p.y; p.x = x; p.y = y;
         if (ptr.size >= 2 && pin) {
           const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
           const wx = (pin.cx - ox) / S, wy = (pin.cy - oy) / S;
           S = Math.min(Smax, Math.max(Smin, S * d / (pin.d || d))); ox = cx - wx * S; oy = cy - wy * S;
           pin.d = d; pin.cx = cx; pin.cy = cy; limitar(); pedir(); return;
         }
-        if (tap) { if (!tap.mov && Math.hypot(x - tap.x, y - tap.y) > 8) tap.mov = true; if (tap.mov) { ox += dx; oy += dy; limitar(); pedir() } }
+        if (tap) { if (!tap.mov && Math.hypot(x - tap.x, y - tap.y) > 8) { tap.mov = true; destacar(null) } if (tap.mov) { ox += dx; oy += dy; limitar(); pedir() } }
       });
       const soltar = (e, cancelou) => {
         const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId);
-        if (tap && tap.id === e.pointerId && !tap.mov && !cancelou) { const s = achar(p.x, p.y); if (s) tocar(s) }
+        if (tap && tap.id === e.pointerId) {
+          const s = tap.s, ok = !tap.mov && !cancelou;
+          tap = null; destacar(null);
+          if (ok && s) tocar(s);
+        }
         if (ptr.size < 2) pin = null; if (ptr.size === 0) tap = null;
       };
       cv.addEventListener("pointerup", e => soltar(e, false));
       cv.addEventListener("pointercancel", e => soltar(e, true));
+      cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !ptr.size) destacar(null) });
       cv.addEventListener("wheel", e => { e.preventDefault(); const [x, y] = pos(e); zoomEm(x, y, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0018))) }, { passive: false });
-      cv.addEventListener("dblclick", e => { const [x, y] = pos(e); zoomEm(x, y, 1.8) });
       zb.addEventListener("pointerdown", e => e.stopPropagation());
       zb.addEventListener("click", e => {
         const z = e.target.dataset && e.target.dataset.z; if (!z) return;
         if (z === "in") zoomEm(W / 2, H / 2, 1.4); else if (z === "out") zoomEm(W / 2, H / 2, 1 / 1.4); else verTudo(1);
       });
       document.getElementById("gReiniciar").onclick = iniciar;
-      iniciar(); redimensionar();
-      window.__gameDebug = { get setas() { return snakes }, tocar, bloqueador, get vidas() { return vidas }, get view() { return { S, ox, oy, W, H, Smin, Smax } }, COLS, ROWS };
+      // espera a fonte arredondada (até 1,5 s) pra a palavra ficar bonita; sem internet usa uma fonte reserva
+      const fontes = Promise.race([document.fonts && document.fonts.load ? document.fonts.load('700 48px Quicksand') : Promise.resolve(), new Promise(r => setTimeout(r, 1500))]).catch(() => { });
+      fontes.then(() => { iniciar(); redimensionar() });
+      window.__gameDebug = { get setas() { return snakes }, tocar, achar, bloqueador, get vidas() { return vidas }, get view() { return { S, ox, oy, W, H, Smin, Smax, COLS, ROWS } }, zoomEm, verTudo, get COLS() { return COLS }, get ROWS() { return ROWS } };
     })();
 
     /* ---------- música de fundo ---------- */
