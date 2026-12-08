@@ -1591,6 +1591,43 @@
         transition-duration: .01ms !important
       }
     }
+
+    .g-login .g-vit-card input {
+      display: block;
+      width: 100%;
+      margin: 0 0 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid #6a58e8;
+      background: rgba(255, 255, 255, .08);
+      color: #fff;
+      font: 16px Arial, sans-serif;
+      text-align: center
+    }
+
+    .g-login .g-vit-card input::placeholder {
+      color: #9aa3d6
+    }
+
+    .g-login-erro {
+      min-height: 20px;
+      margin: 0 0 10px;
+      color: #ff5c7a;
+      font-weight: bold;
+      font-size: 14px
+    }
+
+    .g-login-x {
+      background: none;
+      border: 0;
+      color: #b4bde8;
+      text-decoration: underline;
+      padding: 10px
+    }
+
+    #gEntrar {
+      margin-left: 8px
+    }
   </style>
 </head>
 
@@ -1608,9 +1645,11 @@
         <div class="g-barra"><i id="gBarra"></i></div>
       </div>
       <p id="gUso" class="g-uso">Toque numa seta para ela sair — só sai se o caminho à frente da ponta estiver
-        livre.<br>Segure para ver o caminho · Dois dedos: zoom · Arraste: mover · Cada erro custa 1 vida</p>
+        livre.<br>Segure uma seta para fixar o caminho dela · Dois dedos: zoom · Arraste: mover · Cada erro custa 1 vida
+      </p>
       <p id="gMsg" class="g-msg" aria-live="polite">&nbsp;</p>
-      <div class="g-btns"><button type="button" id="gReiniciar">Recomeçar</button></div>
+      <div class="g-btns"><button type="button" id="gReiniciar">Recomeçar</button> <button type="button"
+          id="gEntrar">Entrar</button></div>
     </div>
     <button id="btnCadastro" type="button" hidden>continuar</button>
   </div>
@@ -1834,7 +1873,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       const VIDAS_MAX = 3, ALVO = 500;  // quantidade de setas
       const AREA_ALVO = 4600;           // tamanho aproximado das letras (em células)
       const MARGEM = 4;                 // folga em volta da palavra
-      const PAD_T = 72, PAD_B = 72;     // espaço reservado (HUD / botões) ao enquadrar tudo
+      const PAD_T = 72, PAD_B = 72, PAD_L = 8;     // espaço reservado (HUD / botões) ao enquadrar tudo
       const HALO = "#0a0724";
       const CORES = ["#00e5ff", "#ff2bd6", "#ffe600", "#39ff14", "#ff7a00", "#8c6bff", "#ff3d71", "#00ffa3", "#4dabff", "#ff9ecd"];
       let COLS = 1, ROWS = 1;
@@ -1846,7 +1885,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       tab.appendChild(zb);
       let snakes = [], own = new Int16Array(0), sel = null;
       let toques = 0, acabou = false, combo = 0, total = 0, vidas = VIDAS_MAX;
-      let W = 0, H = 0, dpr = 1, S = 12, ox = 0, oy = 0, Smin = 4, Smax = 80, viewOk = false;
+      let mexeu = false, W = 0, H = 0, dpr = 1, S = 12, ox = 0, oy = 0, Smin = 4, Smax = 80, viewOk = false;
       const rnd = (a, b) => a + Math.random() * (b - a);
       const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[a[i], a[j]] = [a[j], a[i]] } return a };
 
@@ -2036,7 +2075,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
 
       /* ----- câmera (zoom / arrastar) ----- */
       function ajustarLimites() {
-        const sf = Math.min(W / COLS, Math.max(40, H - PAD_T - PAD_B) / ROWS);
+        const sf = Math.min((W - 2 * PAD_L) / COLS, Math.max(40, H - PAD_T - PAD_B) / ROWS);
         Smin = sf; Smax = Math.max(80, sf * 14);
       }
       function limitar() {
@@ -2046,9 +2085,11 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         oy = bh <= Hu ? PAD_T + (Hu - bh) / 2 : Math.min(PAD_T + m * .5, Math.max(H - PAD_B - bh - m * .5, oy));
       }
       function verTudo(fator) {
+        if (!fator || fator === 1) mexeu = false;
         S = Smin * (fator || 1); ox = (W - COLS * S) / 2; oy = (H - ROWS * S) / 2; limitar(); pedir();
       }
       function zoomEm(x, y, f) {
+        mexeu = true;
         const wx = (x - ox) / S, wy = (y - oy) / S;
         S = Math.min(Smax, Math.max(Smin, S * f)); ox = x - wx * S; oy = y - wy * S; limitar(); pedir();
       }
@@ -2057,7 +2098,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         dpr = Math.min(window.devicePixelRatio || 1, 2.5); W = r.width; H = r.height;
         cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
         ajustarLimites();
-        if (!viewOk) { viewOk = true; verTudo(1) } else { limitar(); pedir() }
+        if (!viewOk || !mexeu) { viewOk = true; verTudo(1) } else { limitar(); pedir() }
       }
       if (window.ResizeObserver) new ResizeObserver(redimensionar).observe(tab); else window.addEventListener("resize", redimensionar);
 
@@ -2095,16 +2136,6 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         ctx.strokeStyle = "rgba(140,110,255,.6)"; ctx.lineWidth = Math.max(.06, 2 / S); ctx.strokeRect(0, 0, COLS, ROWS);
         ctx.lineJoin = "round"; ctx.lineCap = "round";
         const lista = snakes.filter(s => s.anim || (!s.fora && s.bb[2] >= vx0 && s.bb[0] <= vx1 && s.bb[3] >= vy0 && s.bb[1] <= vy1)).sort((a, b) => (a.anim ? 1 : 0) - (b.anim ? 1 : 0));
-        // 1) guia tracejada à frente de cada ponta: mostra por onde a seta vai sair
-        ctx.setLineDash([.16, .24]); ctx.lineWidth = Math.max(.08, 1.2 / S);
-        for (const s of lista) {
-          if (s.fora || s.anim || !s.gl || S < 7) continue;
-          ctx.strokeStyle = s.cor;
-          const a = .85, m = Math.min(a + 3, s.ray.length + .5), z = Math.min(a + s.gl, s.ray.length + .5);
-          ctx.globalAlpha = .75; ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * a, s.hy + s.d[0] * a); ctx.lineTo(s.hx + s.d[1] * m, s.hy + s.d[0] * m); ctx.stroke();
-          if (z > m) { ctx.globalAlpha = .3; ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * m, s.hy + s.d[0] * m); ctx.lineTo(s.hx + s.d[1] * z, s.hy + s.d[0] * z); ctx.stroke() }
-        }
-        ctx.setLineDash([]); ctx.globalAlpha = 1;
         // 2) corpos (fino, com contorno escuro pra separar das vizinhas) e pontas maiores e mais claras
         for (const s of lista) {
           const flash = s.flash > agora; const cor = flash ? (s.flashCor || "#ff1744") : s.cor;
@@ -2116,14 +2147,17 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           triangulo(h, dx, dy); ctx.lineWidth = .14; ctx.strokeStyle = HALO; ctx.stroke();
           ctx.fillStyle = flash ? cor : s.corClara; ctx.fill();
         }
-        // 3) seta sob o dedo/mouse: caminho completo até a borda, em branco
-        if (sel && !sel.fora && !sel.anim) {
-          const s = sel, p = janela(s, s.t, s.t + s.L);
+        // 3) caminho só aparece depois de segurar a seta; fica fixo até ela sair
+        for (const s of snakes) {
+          if (s.fora || (s !== sel && !s.fixa)) continue;
+          const p = janela(s, s.t, s.t + s.L);
           ctx.globalAlpha = .4; ctx.strokeStyle = s.cor; ctx.lineWidth = 1.05; traco(p); ctx.stroke();
-          const a = .9, z = Math.max(s.ray.length + .5, 1.5);
-          ctx.globalAlpha = .95; ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(.14, 2.2 / S); ctx.setLineDash([.34, .22]);
-          ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * a, s.hy + s.d[0] * a); ctx.lineTo(s.hx + s.d[1] * z, s.hy + s.d[0] * z); ctx.stroke(); ctx.setLineDash([]);
-          ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(s.hx + s.d[1] * z, s.hy + s.d[0] * z, Math.max(.2, 3.5 / S), 0, 6.2832); ctx.fill();
+          if (s.fixa) {
+            const a = .9, z = Math.max(s.ray.length + .5, 1.5);
+            ctx.globalAlpha = .95; ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(.14, 2.2 / S); ctx.setLineDash([.34, .22]);
+            ctx.beginPath(); ctx.moveTo(s.hx + s.d[1] * a, s.hy + s.d[0] * a); ctx.lineTo(s.hx + s.d[1] * z, s.hy + s.d[0] * z); ctx.stroke(); ctx.setLineDash([]);
+            ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(s.hx + s.d[1] * z, s.hy + s.d[0] * z, Math.max(.2, 3.5 / S), 0, 6.2832); ctx.fill();
+          }
           ctx.globalAlpha = 1; ctx.strokeStyle = "#fff"; ctx.lineWidth = .34; traco(p); ctx.stroke();
           ctx.strokeStyle = s.cor; ctx.lineWidth = .2; traco(p); ctx.stroke();
         }
@@ -2219,14 +2253,18 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       const ptr = new Map(); let tap = null, pin = null;
       const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] };
       cv.addEventListener("pointerdown", e => {
+        mexeu = true;
         if (e.pointerType === "mouse" && e.button !== 0) return;
         cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); ptr.set(e.pointerId, { x, y });
-        if (ptr.size === 1) { const s = achar(x, y, e.pointerType); tap = { id: e.pointerId, x, y, mov: false, s }; destacar(s) }
-        else { tap = null; destacar(null); const [a, b] = [...ptr.values()]; pin = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 } }
+        if (ptr.size === 1) {
+          const s = achar(x, y, e.pointerType); tap = { id: e.pointerId, x, y, mov: false, s, longo: false, timer: 0 }; destacar(s);
+          if (s) { const t = tap; t.timer = setTimeout(() => { if (tap === t && !t.mov) { t.longo = true; s.fixa = !s.fixa; pedir(); try { navigator.vibrate && navigator.vibrate(25) } catch (e) { } } }, 380) }
+        }
+        else { if (tap) clearTimeout(tap.timer); tap = null; destacar(null); const [a, b] = [...ptr.values()]; pin = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 } }
       });
       cv.addEventListener("pointermove", e => {
         const p = ptr.get(e.pointerId);
-        if (!p) { if (e.pointerType === "mouse") { const [x, y] = pos(e); destacar(achar(x, y, "mouse")) } return }
+        if (!p) return;
         const [x, y] = pos(e); const dx = x - p.x, dy = y - p.y; p.x = x; p.y = y;
         if (ptr.size >= 2 && pin) {
           const [a, b] = [...ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y) || 1, cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
@@ -2234,12 +2272,12 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           S = Math.min(Smax, Math.max(Smin, S * d / (pin.d || d))); ox = cx - wx * S; oy = cy - wy * S;
           pin.d = d; pin.cx = cx; pin.cy = cy; limitar(); pedir(); return;
         }
-        if (tap) { if (!tap.mov && Math.hypot(x - tap.x, y - tap.y) > 8) { tap.mov = true; destacar(null) } if (tap.mov) { ox += dx; oy += dy; limitar(); pedir() } }
+        if (tap) { if (!tap.mov && Math.hypot(x - tap.x, y - tap.y) > 8) { tap.mov = true; clearTimeout(tap.timer); destacar(null) } if (tap.mov) { ox += dx; oy += dy; limitar(); pedir() } }
       });
       const soltar = (e, cancelou) => {
         const p = ptr.get(e.pointerId); if (!p) return; ptr.delete(e.pointerId);
         if (tap && tap.id === e.pointerId) {
-          const s = tap.s, ok = !tap.mov && !cancelou;
+          clearTimeout(tap.timer); const s = tap.s, ok = !tap.mov && !cancelou && !tap.longo;
           tap = null; destacar(null);
           if (ok && s) tocar(s);
         }
@@ -2247,13 +2285,35 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       };
       cv.addEventListener("pointerup", e => soltar(e, false));
       cv.addEventListener("pointercancel", e => soltar(e, true));
-      cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && !ptr.size) destacar(null) });
+      cv.addEventListener("contextmenu", e => e.preventDefault());
       cv.addEventListener("wheel", e => { e.preventDefault(); const [x, y] = pos(e); zoomEm(x, y, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0018))) }, { passive: false });
       zb.addEventListener("pointerdown", e => e.stopPropagation());
       zb.addEventListener("click", e => {
         const z = e.target.dataset && e.target.dataset.z; if (!z) return;
         if (z === "in") zoomEm(W / 2, H / 2, 1.4); else if (z === "out") zoomEm(W / 2, H / 2, 1 / 1.4); else verTudo(1);
       });
+      /* ----- entrar direto no site com usuário e senha (sem jogar) ----- */
+      // >>>>>> LOGINS: usuário + senha (a senha vale com ou sem a barra: 22/04 ou 2204) <<<<<<
+      const LOGINS = [{ u: "Teimosa", s: "22/04" }, { u: "Gatinho", s: "05/02" }];
+      const norm = t => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+      document.getElementById("gEntrar").onclick = () => {
+        if (dis.querySelector(".g-login")) return;
+        const v = document.createElement("div"); v.className = "g-vit g-login";
+        v.innerHTML = '<form class="g-vit-card" autocomplete="off"><h2>Entrar 💕</h2><p>Já sabe o caminho? Entre direto.</p>' +
+          '<input name="u" type="text" placeholder="Usuário" autocapitalize="off" autocomplete="off" aria-label="Usuário">' +
+          '<input name="s" type="password" placeholder="Senha" autocomplete="off" aria-label="Senha">' +
+          '<div class="g-login-erro" aria-live="polite"></div>' +
+          '<button type="submit" class="g-vit-ok">Entrar</button> <button type="button" class="g-login-x">Voltar ao jogo</button></form>';
+        const f = v.querySelector("form");
+        f.addEventListener("submit", ev => {
+          ev.preventDefault();
+          const u = norm(f.u.value), sn = norm(f.s.value);
+          if (LOGINS.some(l => norm(l.u) === u && norm(l.s) === sn)) { v.remove(); acabou = true; document.getElementById("btnCadastro").click() }
+          else { v.querySelector(".g-login-erro").textContent = "Usuário ou senha incorretos 💔"; f.s.value = ""; f.s.focus() }
+        });
+        v.querySelector(".g-login-x").onclick = () => v.remove();
+        dis.appendChild(v); f.u.focus();
+      };
       document.getElementById("gReiniciar").onclick = iniciar;
       // espera a fonte arredondada (até 1,5 s) pra a palavra ficar bonita; sem internet usa uma fonte reserva
       const fontes = Promise.race([document.fonts && document.fonts.load ? document.fonts.load('700 48px Quicksand') : Promise.resolve(), new Promise(r => setTimeout(r, 1500))]).catch(() => { });
