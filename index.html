@@ -913,7 +913,7 @@
     }
 
     .g-info b.g-vidas {
-      min-width: 4.2em;
+      min-width: 7em;
       letter-spacing: 2px
     }
 
@@ -1639,7 +1639,7 @@
     <div class="g-wrap">
       <div id="gTab" aria-label="Tabuleiro de setas"></div>
       <div class="g-hud">
-        <div class="g-info"><span>Vidas <b id="gVidas" class="g-vidas">❤️❤️❤️</b></span><span>Restantes <b
+        <div class="g-info"><span>Vidas <b id="gVidas" class="g-vidas">❤️❤️❤️❤️❤️</b></span><span>Restantes <b
               id="gRest">0</b></span><span id="gCombo" class="g-combo"></span><span>Toques <b id="gToques">0</b></span>
         </div>
         <div class="g-barra"><i id="gBarra"></i></div>
@@ -1865,12 +1865,12 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
     $("[data-saudacao]").textContent = CONFIG.saudacao;
 
 
-    /* ---------- jogo de setas (disfarce) — 500 setas desenhando "Teimosa" na horizontal ---------- */
+    /* ---------- jogo de setas (disfarce) — 300 setas desenhando "Teimosa" na horizontal ---------- */
     (function () {
       // >>>>>> DEFINA AQUI A PALAVRA-CHAVE que aparece quando ela ganhar o jogo <<<<<<
       const PALAVRA_CHAVE = "Bunduda";
       const PALAVRA = "Teimosa";        // desenhada pelas setas, lida da esquerda para a direita (T no começo)
-      const VIDAS_MAX = 3, ALVO = 500;  // quantidade de setas
+      const VIDAS_MAX = 5, ALVO = 300;  // quantidade de setas
       const AREA_ALVO = 4600;           // tamanho aproximado das letras (em células)
       const MARGEM = 4;                 // folga em volta da palavra
       const PAD_T = 72, PAD_B = 72, PAD_L = 8;     // espaço reservado (HUD / botões) ao enquadrar tudo
@@ -1997,7 +1997,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           }
           return snakes.filter(s => s.vivo);
         }
-        // ajusta o comprimento médio até chegar em ~500 setas e remove o que sobrar (só remove bloqueios: continua solúvel)
+        // ajusta o comprimento médio até chegar em ~300 setas e remove o que sobrar (só remove bloqueios: continua solúvel)
         let L0r = L0, melhor = null, nota = 1e9;
         for (let t = 0; t < 14; t++) {
           L0 = L0r; const v = uma(), n = v.length, sc = n >= ALVO ? n - ALVO : (ALVO - n) * 3;
