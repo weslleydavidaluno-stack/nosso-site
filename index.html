@@ -52,7 +52,24 @@
     }
 
     * {
-      box-sizing: border-box
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent
+    }
+
+    /* evita o "piscar" azul claro (destaque de toque/seleção) no jogo */
+    #gTab,
+    #gTab *,
+    .g-info,
+    .g-btns,
+    .g-zoom {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none
+    }
+
+    #gTab canvas:focus,
+    #gTab :focus {
+      outline: none
     }
 
     [hidden] {
@@ -1865,12 +1882,12 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
     $("[data-saudacao]").textContent = CONFIG.saudacao;
 
 
-    /* ---------- jogo de setas (disfarce) — 300 setas desenhando "Teimosa" na horizontal ---------- */
+    /* ---------- jogo de setas (disfarce) — 200 setas desenhando "Teimosa" na horizontal ---------- */
     (function () {
       // >>>>>> DEFINA AQUI A PALAVRA-CHAVE que aparece quando ela ganhar o jogo <<<<<<
       const PALAVRA_CHAVE = "Bunduda";
       const PALAVRA = "Teimosa";        // desenhada pelas setas, lida da esquerda para a direita (T no começo)
-      const VIDAS_MAX = 5, ALVO = 300;  // quantidade de setas
+      const VIDAS_MAX = 5, ALVO = 200;  // quantidade de setas
       const AREA_ALVO = 4600;           // tamanho aproximado das letras (em células)
       const MARGEM = 4;                 // folga em volta da palavra
       const PAD_T = 72, PAD_B = 72, PAD_L = 8;     // espaço reservado (HUD / botões) ao enquadrar tudo
@@ -1895,6 +1912,12 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         const medir = document.createElement("canvas").getContext("2d");
         medir.font = fonte; try { medir.letterSpacing = (F * .05) + "px" } catch (e) { }
         const me = medir.measureText(PALAVRA);
+        const lim = []; // [x0, x1) de cada letra, em colunas
+        { let ant = 0; const sp = F * .05;
+          for (let k = 1; k <= PALAVRA.length; k++) {
+            const x1 = k < PALAVRA.length ? MARGEM + me.actualBoundingBoxLeft + medir.measureText(PALAVRA.slice(0, k)).width - sp / 2 : 1e9;
+            lim.push([ant, x1]); ant = x1;
+          } }
         const asc = Math.ceil(me.actualBoundingBoxAscent), desc = Math.ceil(me.actualBoundingBoxDescent);
         const esq = me.actualBoundingBoxLeft, larg = Math.ceil(me.actualBoundingBoxRight + esq);
         const cols = larg + 2 * MARGEM, rows = asc + desc + 2 * MARGEM;
@@ -1905,7 +1928,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         g.fillText(PALAVRA, MARGEM + esq, MARGEM + asc);
         const d = g.getImageData(0, 0, cols, rows).data, M = new Uint8Array(cols * rows); let area = 0;
         for (let i = 0; i < M.length; i++) if (d[i * 4 + 3] > 110) { M[i] = 1; area++ }
-        return { M, cols, rows, area };
+        return { M, cols, rows, area, lim };
       }
       function mascaraAlvo() {
         let lo = 14, hi = 90, m = mascara(40);
@@ -1914,7 +1937,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       }
 
       /* ----- gerador de "cobras" com curvas dentro da máscara — sempre solúvel ----- */
-      function gerarTab(M, COLS, ROWS, L0) {
+      function gerarTab(M, COLS, ROWS, L0, lim) {
         const N = COLS * ROWS, DIRS = [[0, 1], [0, -1], [1, 0], [-1, 0]];
         const dentro = (r, c) => r >= 0 && r < ROWS && c >= 0 && c < COLS;
         const liv = (r, c) => dentro(r, c) && M[r * COLS + c] === 1;
@@ -1922,6 +1945,29 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
         const compr = () => Math.max(3, Math.round(L0 + (Math.random() - .5) * 4));
         function uma() {
           const owner = new Int32Array(N).fill(-1), snakes = [];
+          // uma seta bem comprida em cada letra (caminho que contorna a letra toda)
+          for (const [x0, x1] of lim) {
+            const da = livres.filter(x => { const c = x % COLS + .5; return c >= x0 && c < x1 });
+            if (da.length < 12) continue;
+            const cap = Math.max(12, Math.floor(da.length * .45));
+            let best = null;
+            for (let t = 0; t < 60; t++) {
+              const st = da[Math.floor(Math.random() * da.length)], usado = new Set([st]), cells = [st]; let virou = false;
+              const livreL = (r, c) => liv(r, c) && !usado.has(r * COLS + c) && owner[r * COLS + c] < 0 && (c + .5) >= x0 && (c + .5) < x1;
+              while (cells.length < cap) {
+                const l = cells[cells.length - 1], r = Math.floor(l / COLS), c = l % COLS, cand = [];
+                for (const d of DIRS) { const nr = r + d[0], nc = c + d[1]; if (!livreL(nr, nc)) continue; let g = 0; for (const e of DIRS) if (livreL(nr + e[0], nc + e[1])) g++; cand.push({ cel: nr * COLS + nc, g: g + Math.random() * 1.2 }) }
+                if (!cand.length) { if (!virou) { cells.reverse(); virou = true; continue } break }
+                cand.sort((a, b) => a.g - b.g);
+                cells.push(cand[0].cel); usado.add(cand[0].cel);
+              }
+              // a ponta (cabeça) precisa ter caminho livre, sem bater no próprio corpo
+              const rayOk = cs => { const n = cs.length, h = cs[n - 1], p = cs[n - 2]; const dr = Math.floor(h / COLS) - Math.floor(p / COLS), dc = h % COLS - p % COLS; let r = Math.floor(h / COLS) + dr, c = h % COLS + dc; while (dentro(r, c)) { if (usado.has(r * COLS + c)) return false; r += dr; c += dc } return true };
+              if (cells.length < 12 || !(rayOk(cells) || rayOk(cells.slice().reverse()))) continue;
+              if (!best || cells.length > best.length) best = cells;
+            }
+            if (best && best.length >= 12) { const id = snakes.length; best.forEach(x => owner[x] = id); snakes.push({ cells: best, vivo: true, longa: true }) }
+          }
           for (const st of shuffle(livres.slice())) {
             if (owner[st] >= 0) continue;
             const id = snakes.length, cells = [st]; owner[st] = id;
@@ -1944,7 +1990,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           // escolher a cabeça de cada uma sem criar ciclos de dependência
           const adj = snakes.map(() => []);
           const alcanca = (de, para) => { const vis = new Set([de]), pil = [de]; while (pil.length) { const u = pil.pop(); if (u === para) return true; for (const v of adj[u]) if (!vis.has(v)) { vis.add(v); pil.push(v) } } return false };
-          for (const i of shuffle(snakes.map((_, k) => k))) {
+          for (const i of shuffle(snakes.map((_, k) => k)).sort((a, b) => (snakes[b].longa ? 1 : 0) - (snakes[a].longa ? 1 : 0))) {
             const s = snakes[i], ops = [];
             for (let fim = 0; fim < 2; fim++) {
               const cs = fim ? s.cells.slice().reverse() : s.cells;
@@ -1997,16 +2043,16 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
           }
           return snakes.filter(s => s.vivo);
         }
-        // ajusta o comprimento médio até chegar em ~300 setas e remove o que sobrar (só remove bloqueios: continua solúvel)
+        // ajusta o comprimento médio até chegar em ~200 setas e remove o que sobrar (só remove bloqueios: continua solúvel)
         let L0r = L0, melhor = null, nota = 1e9;
         for (let t = 0; t < 14; t++) {
-          L0 = L0r; const v = uma(), n = v.length, sc = n >= ALVO ? n - ALVO : (ALVO - n) * 3;
+          L0 = L0r; const v = uma(), n = v.length, falta = lim.length - v.filter(x => x.longa).length, sc = (n >= ALVO ? n - ALVO : (ALVO - n) * 3) + falta * 60;
           if (sc < nota) { nota = sc; melhor = v }
-          if (n >= ALVO && n <= ALVO + 6) break;
+          if (n >= ALVO && n <= ALVO + 6 && !falta) break;
           L0r = Math.min(12, Math.max(3, L0r * n / (ALVO + 3)));
         }
         while (melhor.length > ALVO) { // tira as menores
-          let mi = 0; for (let i = 1; i < melhor.length; i++) if (melhor[i].cells.length < melhor[mi].cells.length || (melhor[i].cells.length === melhor[mi].cells.length && Math.random() < .3)) mi = i;
+          let mi = -1; for (let i = 0; i < melhor.length; i++) if (!melhor[i].longa && (mi < 0 || melhor[i].cells.length < melhor[mi].cells.length || (melhor[i].cells.length === melhor[mi].cells.length && Math.random() < .3))) mi = i;
           melhor.splice(mi, 1);
         }
         return melhor;
@@ -2200,7 +2246,7 @@ Eu te amo, Tuany Raquelly Silva Silva. Hoje, amanhã e em todas as versões do f
       function iniciar() {
         toques = 0; acabou = false; combo = 0; vidas = VIDAS_MAX; sel = null; mostrarVidas(); msg(); tab.className = "";
         const m = mascaraAlvo(); COLS = m.cols; ROWS = m.rows;
-        const gs = gerarTab(m.M, COLS, ROWS, m.area / ALVO);
+        const gs = gerarTab(m.M, COLS, ROWS, m.area / ALVO, m.lim);
         snakes = gs.map(preparar);
         own = new Int16Array(COLS * ROWS).fill(-1);
         snakes.forEach(s => s.cells.forEach(c => own[c] = s.id));
